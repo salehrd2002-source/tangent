@@ -188,7 +188,7 @@ Har du {feber|febrig|het}? = Do you have a fever?
     { name: 'Call the clinic', tip: ['1177 first, 112 only in an emergency', 'For advice at any hour, Swedes call or look up 1177. Your local clinic is vårdcentralen. 112 is for danger to life.'],
       w: `vårdcentralen = the health clinic
 en tid = an appointment
-sen = since, ago
+sen i måndags = since Monday
 igår = yesterday`,
       s: `Jag skulle vilja boka en {tid|möte|klocka}. = I'd like to book an appointment. = Jag vill boka en tid = I would like to book a time
 Hur {länge|lång|långt} har du haft ont? = How long have you been in pain? = = How long have you had pain

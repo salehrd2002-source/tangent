@@ -4,7 +4,7 @@
 const DAY = 86400000;
 
 /* ---------- course index ---------- */
-function build(course) {
+function build(course, extra = {}) {
   const words = {}, sents = {}, units = [];
   const lines = (t) => t.trim().split('\n').map((l) => l.trim()).filter(Boolean);
   const alts = (t) => (t || '').split(' / ').map((x) => x.trim()).filter(Boolean);
@@ -29,6 +29,15 @@ function build(course) {
       unit.wordIds.push(...w); unit.sentIds.push(...s);
       return { ...l, w, s };
     });
+    const more = extra[u.id] || { w: [], p: [] }, pairs = (t) => t.split(';').map((x) => x.trim().split(' = '));
+    unit.packs = more.w.map(([name, list], i) => {
+      const w = pairs(list).map(([sv, en], k) => { const id = `${u.id}.w${i}.w${k}`; words[id] = { id, kind: 'w', sv, en, unit: unit.n, lesson: 'w' + i }; return id; });
+      unit.wordIds.push(...w); return { name, w };
+    });
+    unit.patterns = more.p.map(([sv, en, list], i) => {
+      const s = pairs(list).map(([a, b], k) => { const id = `${u.id}.p${i}.s${k}`; sents[id] = { id, kind: 's', sv: sv.replace('~', a), en: en.replace('~', b), altSv: [], altEn: [], unit: unit.n, lesson: 'p' }; return id; });
+      unit.sentIds.push(...s); return { sv, en, s };
+    });
     units.push(unit);
   }));
   const items = { ...words, ...sents };
@@ -36,7 +45,7 @@ function build(course) {
   Object.values(items).forEach((it) => [it.sv, ...(it.altSv || []), ...(it.gap ? it.gap.opts : [])]
     .forEach((t) => tokens(t).forEach((w) => vocab.add(w))));
   const names = new Set(['Sam', 'Amir', 'England', 'English', 'Sweden', 'Swedish', 'Malmö', 'Kiruna', 'BankID', 'Swish', 'I', "I'm", "I'll", "I'd", "I've",
-    'Saturday', 'Friday', 'Christmas']);
+    'Saturday', 'Friday', 'Monday', 'Christmas', 'Easter', 'Göteborg', 'Gothenburg', 'Norge', 'Norway', 'Sverige']);
   return { course, units, words, sents, items, vocab, names };
 }
 
@@ -117,52 +126,57 @@ function make(type, id, ix) {
   switch (type) {
     case 'pick': return { t: 'pick', id, opts: pickOpts(it, ix, 'en') };     // Swedish word, choose English
     case 'pickSv': return { t: 'pickSv', id, opts: pickOpts(it, ix, 'sv') }; // English word, choose Swedish
-    case 'hear': return { t: 'hear', id, opts: pickOpts(it, ix, 'sv') };     // audio, choose Swedish
-    case 'gap': return { t: 'gap', id, opts: shuffle(it.gap.opts) };
+    case 'gap': return !it.gap ? make('toSv', id, ix) : { t: 'gap', id, opts: shuffle(it.gap.opts) };
     case 'toEn': return { t: 'toEn', id, tiles: tilesFor(it, 'en', ix) };
     case 'toSv': return { t: 'toSv', id, tiles: tilesFor(it, 'sv', ix) };
-    case 'listen': return { t: 'listen', id, tiles: tilesFor({ ...it, altSv: [] }, 'sv', ix, 2) };
     case 'type': return { t: 'type', id };
     case 'match': return { t: 'match', ids: id };
   }
   throw new Error('Unknown exercise ' + type);
 }
-const swap = (type, audio) => (audio ? type : type === 'listen' ? 'toSv' : type === 'hear' ? 'pickSv' : type);
-
 /* hard=true is used when a finished stop is played again */
-function lessonSession(ix, unitN, lessonN, { audio = true, hard = false, review = [] } = {}) {
-  const l = ix.units[unitN].lessons[lessonN], M = (t, id) => make(swap(t, audio), id, ix);
-  const [a, b, c, d] = l.w, s = l.s, q = [];
+function lessonSession(ix, unitN, lessonN, { hard = false, review = [] } = {}) {
+  const l = ix.units[unitN].lessons[lessonN], M = (t, id) => make(t, id, ix), [a, b, c, d] = l.w, s = l.s, q = [];
   if (hard) {
     const S = shuffle(s);
-    q.push(M('hear', a), M('listen', S[0]), M('type', b), M('gap', S[1]), M('toSv', S[2]), M('type', S[3]), M('match', shuffle(l.w)), M('type', c), M('listen', S[1]),
-      M('type', S[0]), M('pickSv', d), M('type', S[2]), M('toSv', S[3]));
+    q.push(M('pickSv', a), M('toSv', S[0]), M('type', b), M('gap', S[1]), M('toSv', S[2]), M('type', S[3]), M('match', shuffle(l.w)), M('type', c), M('type', S[1]),
+      M('type', S[0]), M('type', d), M('type', S[2]), M('toSv', S[3]));
   } else {
-    q.push(M('pick', a), M('pick', b), M('toEn', s[0]), M('gap', s[1]), M('pick', c), M('pick', d), M('match', shuffle(l.w)), M('toEn', s[2]), M('listen', s[0]),
-      M('toSv', s[1]), M('gap', s[3]), M('hear', a), M('toSv', s[3]), M('type', b));
-    if (s[4]) q.push(M('listen', s[4]));
+    q.push(M('pick', a), M('pick', b), M('toEn', s[0]), M('gap', s[1]), M('pick', c), M('pick', d), M('match', shuffle(l.w)), M('toEn', s[2]), M('toSv', s[0]),
+      M('toSv', s[1]), M('gap', s[3]), M('pickSv', a), M('toSv', s[3]), M('type', b));
+    if (s[4]) q.push(M('toSv', s[4]));
     q.push(M('type', s[0]));
   }
-  review.slice(0, 2).forEach((id, i) => q.splice(5 + i * 4, 0, reviewExercise(ix, id, 2, audio)));
-  return q;
+  return withReview(ix, q, review);
 }
-function reviewExercise(ix, id, box, audio) {
+const withReview = (ix, q, review) => { review.slice(0, 2).forEach((id, i) => q.splice(5 + i * 4, 0, reviewExercise(ix, id, 2))); return q; };
+/* 12 new words in groups of 4: meet them, match them, then recall them */
+function wordSession(ix, unitN, k, { hard = false, review = [] } = {}) {
+  const w = ix.units[unitN].packs[k].w, M = (t, id) => make(t, id, ix), q = [];
+  if (hard) { const W = shuffle(w); W.forEach((id, i) => { q.push(M(i % 3 ? 'type' : 'pickSv', id)); if (i % 4 === 3) q.push(M('match', shuffle(W.slice(i - 3, i + 1)))); }); return q; }
+  for (let g = 0; g < 12; g += 4) { const four = w.slice(g, g + 4); four.forEach((id) => q.push(M('pick', id))); q.push(M('match', shuffle(four))); sample(four, 2).forEach((id) => q.push(M('pickSv', id))); }
+  sample(w, 3).forEach((id) => q.push(M('type', id)));
+  return withReview(ix, q, review);
+}
+/* two sentence patterns, each filled in five ways, from reading to writing on your own */
+function buildSession(ix, unitN, { hard = false } = {}) {
+  const M = (t, id) => make(t, id, ix), [a, b] = ix.units[unitN].patterns.map((p) => p.s);
+  if (hard) return shuffle([...a, ...b]).map((id) => M('type', id));
+  const run = (s) => [M('toEn', s[0]), M('toSv', s[1]), M('toSv', s[2]), M('type', s[3]), M('toSv', s[4])];
+  return [...run(a), ...run(b), M('type', a[4]), M('type', b[4]), M('type', a[1]), M('type', b[1])];
+}
+function reviewExercise(ix, id, box) {
   const w = ix.items[id].kind === 'w';
-  const types = box <= 1 ? (w ? ['pick', 'pickSv', 'hear'] : ['toEn', 'gap', 'listen'])
-    : box <= 3 ? (w ? ['pickSv', 'hear', 'type'] : ['toSv', 'listen', 'gap'])
-      : (w ? ['type', 'hear'] : ['type', 'toSv', 'listen']);
-  return make(swap(types[Math.floor(Math.random() * types.length)], audio), id, ix);
+  const types = box <= 1 ? (w ? ['pick', 'pickSv'] : ['toEn', 'gap', 'toSv']) : box <= 3 ? (w ? ['pickSv', 'type'] : ['toSv', 'gap', 'type']) : (w ? ['type'] : ['type', 'toSv']);
+  return make(types[Math.floor(Math.random() * types.length)], id, ix);
 }
-function reviewSession(ix, srs, ids, audio) { return ids.map((id) => reviewExercise(ix, id, (srs[id] || { b: 0 }).b, audio)); }
-function listenSession(ix, ids) {
-  return ids.map((id) => make(ix.items[id].kind === 'w' ? 'hear' : 'listen', id, ix));
-}
+const reviewSession = (ix, srs, ids) => ids.map((id) => reviewExercise(ix, id, (srs[id] || { b: 0 }).b));
 /* test over a range of units: used for the checkpoint (one unit) and for skipping ahead */
-function testSession(ix, from, to, n, audio) {
+function testSession(ix, from, to, n) {
   const us = ix.units.slice(from, to + 1);
-  const S = sample(us.flatMap((u) => u.sentIds), Math.ceil(n * 0.7)), W = sample(us.flatMap((u) => u.wordIds), n - S.length);
-  const st = ['toSv', 'listen', 'type', 'gap', 'toEn'], wt = ['pickSv', 'type', 'hear'];
-  return shuffle([...S.map((id, i) => make(swap(st[i % st.length], audio), id, ix)), ...W.map((id, i) => make(swap(wt[i % wt.length], audio), id, ix))]);
+  const S = sample(us.flatMap((u) => u.sentIds), Math.ceil(n * 0.6)), W = sample(us.flatMap((u) => u.wordIds), n - S.length);
+  const st = ['toSv', 'type', 'gap', 'toSv', 'toEn'], wt = ['pickSv', 'type', 'pick'];
+  return shuffle([...S.map((id, i) => make(st[i % st.length], id, ix)), ...W.map((id, i) => make(wt[i % wt.length], id, ix))]);
 }
 
 /* ---------- spaced repetition ---------- */
@@ -195,12 +209,12 @@ function touchStreak(s, today) {
 }
 const QUESTS = [
   { id: 'xp', goal: 40, text: 'Earn 40 XP' }, { id: 'lessons', goal: 2, text: 'Finish 2 sessions' },
-  { id: 'combo', goal: 8, text: 'Get 8 right in a row' }, { id: 'heard', goal: 6, text: 'Get 6 listening exercises right' },
+  { id: 'combo', goal: 8, text: 'Get 8 right in a row' }, { id: 'words', goal: 10, text: 'Meet 10 new words' },
   { id: 'typed', goal: 5, text: 'Type 5 answers correctly' }, { id: 'chats', goal: 1, text: 'Finish a conversation' },
   { id: 'reviewed', goal: 10, text: 'Review 10 words or phrases' }, { id: 'perfect', goal: 1, text: 'Finish a session with no mistakes' },
   { id: 'xp', goal: 80, text: 'Earn 80 XP' }];
-function questsFor(day, audio = true) {
-  const n = dayNum(day), pool = QUESTS.filter((q) => q.id !== 'heard' || audio), out = [];
+function questsFor(day) {
+  const n = dayNum(day), pool = QUESTS, out = [];
   for (let i = 0; out.length < 3; i++) { const q = pool[(n * 4 + i * (i + 3)) % pool.length] || pool[i]; if (!out.some((o) => o.id === q.id)) out.push(q); if (i > 60) break; }
   for (const q of pool) if (out.length < 3 && !out.some((o) => o.id === q.id)) out.push(q);
   return out;
@@ -208,7 +222,7 @@ function questsFor(day, audio = true) {
 const RANKS = [[0, 'Turist', 'Tourist'], [150, 'Nykomling', 'Newcomer'], [500, 'Stamgäst', 'Regular'], [1200, 'Granne', 'Neighbour'], [2500, 'Lokalbo', 'Local'], [4500, 'Halvsvensk', 'Half Swedish'], [8000, 'Hemma', 'At home']];
 function rank(xp) { let i = 0; while (RANKS[i + 1] && xp >= RANKS[i + 1][0]) i++; return { i, sv: RANKS[i][1], en: RANKS[i][2], from: RANKS[i][0], to: RANKS[i + 1] ? RANKS[i + 1][0] : null }; }
 
-const api = { build, tokens, strip, gradeTyped, gradeTiles, toTiles, tilesFor, make, shuffle, sample, lessonSession, reviewSession, listenSession, testSession, answered, dueIds, weakIds,
+const api = { build, tokens, strip, gradeTyped, gradeTiles, toTiles, tilesFor, make, shuffle, sample, lessonSession, wordSession, buildSession, reviewSession, testSession, answered, dueIds, weakIds,
   dayKey, dayNum, streakNow, touchStreak, questsFor, rank, RANKS, DAY };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Core = api;
 })(typeof window === 'undefined' ? globalThis : window);

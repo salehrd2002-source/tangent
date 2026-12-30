@@ -1,6 +1,6 @@
 /* Works offline after the first visit. Caches are shared by the whole site, so only touch our own. */
-const CACHE = 'assa-v1';
-const SHELL = ['./', 'index.html', 'style.css', 'content1.js', 'content2.js', 'content3.js', 'core.js', 'art.js', 'app.js', 'manifest.webmanifest',
+const CACHE = 'assa-v2';
+const SHELL = ['./', 'index.html', 'style.css', 'content1.js', 'content2.js', 'content3.js', 'content4.js', 'core.js', 'art.js', 'app.js', 'manifest.webmanifest',
   'fonts/familjen-grotesk-latin-wght-normal.woff2', 'icons/icon-180.png', 'icons/icon-512.png'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys()

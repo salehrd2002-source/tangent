@@ -6,8 +6,8 @@ import { fileURLToPath } from 'node:url';
 const dir = fileURLToPath(new URL('.', import.meta.url));
 const ctx = { console, window: {} }; vm.createContext(ctx);
 // share one realm-independent object: plain JSON for content, Core from the sandbox
-for (const f of ['content1.js', 'content2.js', 'content3.js', 'core.js']) vm.runInContext(fs.readFileSync(dir + f, 'utf8').replace(/^COURSE\./m, 'window.COURSE.'), ctx, f);
-const C = ctx.window.Core, ix = C.build(ctx.window.COURSE);
+for (const f of ['content1.js', 'content2.js', 'content3.js', 'content4.js', 'core.js']) vm.runInContext(fs.readFileSync(dir + f, 'utf8').replace(/^COURSE\./m, 'window.COURSE.'), ctx, f);
+const C = ctx.window.Core, ix = C.build(ctx.window.COURSE, ctx.window.EXTRA);
 let n = 0; const test = (name, f) => { f(); n++; console.log('ok  ' + name); };
 
 test('every lesson has 4 words, 4+ sentences and a tip', () => {
@@ -15,13 +15,13 @@ test('every lesson has 4 words, 4+ sentences and a tip', () => {
   for (const u of ix.units) {
     assert.equal(u.lessons.length, 3, u.id);
     for (const l of u.lessons) { assert.equal(l.w.length, 4, l.name); assert.ok(l.s.length >= 4, l.name); assert.equal(l.tip.length, 2); }
-    for (const f of ['sv', 'en']) assert.equal(new Set(u.wordIds.map((i) => ix.words[i][f])).size, u.wordIds.length, `duplicate ${f} in ${u.id}`);
+    for (const f of ['sv', 'en']) assert.equal(new Set(u.wordIds.map((i) => ix.words[i][f])).size, u.wordIds.length, `duplicate ${f} in ${u.id}: ` + u.wordIds.map((i) => ix.words[i][f]).filter((x, i, a) => a.indexOf(x) !== i));
   }
 });
 test('sentences parse cleanly', () => {
   for (const s of Object.values(ix.sents)) {
     assert.ok(s.sv && s.en, s.id); assert.ok(!/[{}|=]/.test(s.sv + s.en + s.altSv + s.altEn), s.id + ' ' + s.sv + ' / ' + s.en);
-    assert.equal(new Set(s.gap.opts).size, 3, s.id);
+    if (s.gap) assert.equal(new Set(s.gap.opts).size, 3, s.id);
     assert.ok(!s.altSv.some((a) => /\b(the|is|you|I'm|it's|we)\b/i.test(a)), 'English in Swedish alternatives: ' + s.id + ' ' + s.altSv);
     assert.ok(!s.altEn.some((a) => /[åäö]/.test(a.replace('Malmö', ''))), 'Swedish in English alternatives: ' + s.id);
   }
@@ -53,14 +53,18 @@ test('typed answers: the right ones pass, grammar errors do not', () => {
   assert.equal(g('de är redan här', 'Dom är redan här.').exact, true);
   assert.equal(g('', 'Hej').ok, false);
 });
-test('sessions build for every stop, with and without audio', () => {
-  for (const u of ix.units) for (const audio of [true, false]) {
-    for (const l of [0, 1, 2]) for (const hard of [true, false]) {
-      const q = C.lessonSession(ix, u.n, l, { audio, hard, review: ['hej.0.w0', 'hej.0.s0'] });
-      assert.ok(q.length >= 13); if (!audio) assert.ok(!q.some((e) => ['listen', 'hear'].includes(e.t)));
-      q.filter((e) => e.opts).forEach((e) => assert.equal(new Set(e.opts).size, e.opts.length, JSON.stringify(e)));
-    }
-    assert.equal(C.testSession(ix, 0, u.n, 12, audio).length, 12);
+test('every unit has 3 packs of 12 words and 2 patterns of 5 sentences, with no word taught twice', () => {
+  for (const u of ix.units) { assert.deepEqual([...u.packs.map((p) => p.w.length)], [12, 12, 12], u.id); assert.deepEqual([...u.patterns.map((p) => p.s.length)], [5, 5], u.id); }
+  const all = Object.values(ix.words).map((w) => w.sv), twice = all.filter((w, i) => all.indexOf(w) !== i);
+  assert.deepEqual(twice, []); assert.ok(Object.values(ix.words).every((w) => w.sv && w.en));
+});
+test('sessions build for every stop, and none need sound', () => {
+  const okTypes = ['pick', 'pickSv', 'gap', 'toEn', 'toSv', 'type', 'match'];
+  for (const u of ix.units) for (const hard of [true, false]) {
+    const review = ['hej.0.w0', 'hej.p0.s0'];
+    const qs = [0, 1, 2].flatMap((k) => [C.lessonSession(ix, u.n, k, { hard, review }), C.wordSession(ix, u.n, k, { hard, review })]).concat([C.buildSession(ix, u.n, { hard })]);
+    for (const q of qs) { assert.ok(q.length >= 10); q.forEach((e) => { assert.ok(okTypes.includes(e.t), e.t); if (e.opts) assert.equal(new Set(e.opts).size, e.opts.length, JSON.stringify(e)); }); }
+    assert.equal(C.testSession(ix, 0, u.n, 12).length, 12);
   }
 });
 test('spaced repetition moves items out and back', () => {
@@ -77,6 +81,6 @@ test('streak: grows daily, uses freezes, then resets', () => {
   assert.equal(C.streakNow(s, '2026-04-03').n, 0); s = C.touchStreak(s, '2026-04-03'); assert.equal(s.n, 1); assert.equal(s.best, 4);
 });
 test('three different quests every day', () => {
-  for (let d = 1; d <= 28; d++) for (const a of [true, false]) { const q = C.questsFor(`2027-02-${String(d).padStart(2, '0')}`, a); assert.equal(new Set(q.map((x) => x.id)).size, 3); }
+  for (let d = 1; d <= 28; d++) { const q = C.questsFor(`2027-02-${String(d).padStart(2, '0')}`); assert.equal(new Set(q.map((x) => x.id)).size, 3); }
 });
 console.log(`\n${n} checks passed: ${ix.units.length} units, ${Object.keys(ix.words).length} words, ${Object.keys(ix.sents).length} sentences`);

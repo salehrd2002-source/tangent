@@ -1,6 +1,6 @@
 # Asså
 
-A web app for learning everyday Swedish, made for iPhone. It has short lessons, listening, typing, conversations, spaced review and streaks, and it works offline.
+A web app for learning everyday Swedish, made for iPhone. It has short lessons, 12-word packs, sentence building, typing, conversations, spaced review and streaks, and it works offline.
 
 ## Install on iPhone
 
@@ -12,4 +12,4 @@ To move to another phone, use Back up and Restore in the You tab.
 
 ## Change it
 
-There is no build step. Course text is in `content1.js` to `content3.js`, and the format is explained at the top of `content1.js`. After a change, run `node assa/test.mjs`.
+There is no build step. Course text is in `content1.js` to `content4.js`, and each format is explained at the top of `content1.js` and `content4.js`. After a change, run `node assa/test.mjs`.

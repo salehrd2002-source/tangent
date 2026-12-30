@@ -1,7 +1,7 @@
-/* Asså: screens and interaction. Learning logic is in core.js, course text in content1-3.js, pictures in art.js. */
+/* Asså: screens and interaction. Learning logic is in core.js, course text in content1-4.js, pictures in art.js. */
 (function () {
 'use strict';
-const C = window.Core, A = window.Art, ix = C.build(window.COURSE), I = A.icon;
+const C = window.Core, A = window.Art, ix = C.build(window.COURSE, window.EXTRA), I = A.icon;
 const $ = (s, r = document) => r.querySelector(s), app = $('#app'), over = $('#over');
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
@@ -9,7 +9,7 @@ const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 /* ---------- saved state ---------- */
 const KEY = 'assa.v1';
 const fresh = () => ({ v: 1, onboarded: false, goal: 40, xp: 0, kr: 0, done: {}, srs: {}, miss: {}, days: {}, tips: {},
-  streak: { n: 0, best: 0, last: null, freezes: 1 }, hats: [], hat: null, rush: 0, set: { theme: 'auto', sfx: true, voice: true, rate: 1 }, session: null });
+  streak: { n: 0, best: 0, last: null, freezes: 1 }, hats: [], hat: null, rush: 0, set: { theme: 'auto', sfx: true }, session: null });
 function adopt(raw) { // accept saved or restored data, filling anything missing
   const f = fresh(); if (!raw || typeof raw !== 'object' || raw.v !== 1) return null;
   for (const k of Object.keys(f)) if (raw[k] !== undefined && raw[k] !== null && typeof raw[k] === typeof f[k]) f[k] = raw[k];
@@ -21,24 +21,9 @@ function adopt(raw) { // accept saved or restored data, filling anything missing
 let S; try { S = adopt(JSON.parse(localStorage.getItem(KEY))) || fresh(); } catch (e) { S = fresh(); }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* private mode: keep going in memory */ } };
 const today = () => C.dayKey();
-const dayRec = () => (S.days[today()] = S.days[today()] || { xp: 0, lessons: 0, combo: 0, heard: 0, typed: 0, chats: 0, reviewed: 0, perfect: 0, claimed: [] });
+const dayRec = () => (S.days[today()] = S.days[today()] || { xp: 0, lessons: 0, combo: 0, words: 0, typed: 0, chats: 0, reviewed: 0, perfect: 0, claimed: [] });
 
 /* ---------- sound ---------- */
-const synth = window.speechSynthesis; let voice = null, voicesKnown = false, keep = null;
-function findVoice() {
-  const all = synth ? synth.getVoices() : []; if (!all.length) return;
-  voicesKnown = true;
-  const sv = all.filter((v) => /^sv/i.test(v.lang));
-  voice = sv.find((v) => /premium|enhanced|siri/i.test(v.name + v.voiceURI)) || sv.find((v) => v.localService) || sv[0] || null;
-}
-if (synth) { findVoice(); if (synth.addEventListener) synth.addEventListener('voiceschanged', findVoice); }
-const canHear = () => !!synth && S.set.voice && !(voicesKnown && !voice);
-function say(text, slow) {
-  if (!canHear()) return;
-  findVoice(); synth.cancel();
-  const u = new SpeechSynthesisUtterance(text.replace(/["…]/g, ' ')); u.lang = 'sv-SE'; if (voice) u.voice = voice;
-  u.rate = (slow ? 0.55 : 0.95) * S.set.rate; keep = u; synth.speak(u);
-}
 let ac = null;
 function tone(notes, type = 'triangle', vol = 0.14) {
   if (!S.set.sfx) return;
@@ -59,15 +44,14 @@ let toastT; function toast(t) { const el = $('#toast'); el.textContent = t; el.c
 const btn = (label, a, { v = '', cls = '', off = false } = {}) => `<button class="btn ${cls}" data-a="${a}" data-v="${esc(v)}" ${off ? 'disabled' : ''}>${label}</button>`;
 function sheet(html, cls = '') { over.innerHTML = `<div class="veil" data-a="close"></div><section class="sheet ${cls}" role="dialog" aria-modal="true">${html}</section>`; const b = $('button', over); if (b) b.focus({ preventScroll: true }); }
 const closeSheet = () => { over.innerHTML = ''; };
-const speaker = (text, big) => (canHear() ? `<button class="say ${big ? 'big' : ''}" data-a="say" data-v="${esc(text)}" aria-label="Play">${I.sound}</button>${big ? `<button class="say slow" data-a="slow" data-v="${esc(text)}" aria-label="Play slowly">${I.slow}</button>` : ''}` : '');
 const bird = (mood, cls) => A.pigeon(mood, S.hat, cls);
 
 /* ---------- the line: stops and progress ---------- */
-const STOPS = ['0', '1', '2', 'chat', 'test'];
+const STOPS = ['0', 'w0', '1', 'w1', '2', 'w2', 'p', 'chat', 'test'];
 const allStops = ix.units.flatMap((u) => STOPS.map((k) => ({ id: `${u.id}.${k}`, u, k })));
 const isDone = (id) => !!S.done[id];
 const current = () => allStops.find((s) => !isDone(s.id)) || null;
-const stopName = (s) => (s.k === 'chat' ? s.u.chat.title : s.k === 'test' ? 'Checkpoint' : s.u.lessons[+s.k].name);
+const stopName = (s) => (s.k === 'chat' ? s.u.chat.title : s.k === 'test' ? 'Checkpoint' : s.k === 'p' ? 'Build your own sentences' : s.k[0] === 'w' ? s.u.packs[+s.k[1]].name : s.u.lessons[+s.k].name);
 const seenIds = (kind) => Object.keys(S.srs).filter((id) => ix.items[id] && (!kind || ix.items[id].kind === kind));
 
 let view = 'home', X = null, R = null, onHome = null; // X: running session or chat, R: match rush
@@ -108,7 +92,7 @@ function home() {
 }
 const ROW = 78, TOP = 112;
 function unitBlock(u, cur) {
-  const xs = u.n % 2 ? [44, 44, 104, 104, 44] : [44, 104, 104, 44, 44], H = TOP + ROW * 5 + 6;
+  const xs = u.n % 2 ? [44, 44, 104, 104, 44, 44, 104, 104, 44] : [44, 104, 104, 44, 44, 104, 104, 44, 44], H = TOP + ROW * STOPS.length + 6;
   const ys = xs.map((_, i) => TOP + 26 + i * ROW), nDone = STOPS.filter((k) => isDone(`${u.id}.${k}`)).length;
   const pts = [[44, 0], ...xs.map((x, i) => [x, ys[i]]), [44, H]];
   const path = (list) => list.map(([x, y], i) => {
@@ -116,21 +100,23 @@ function unitBlock(u, cur) {
     const m = (py + y) / 2, h = Math.abs(dx) / 2; return `L${px} ${Math.max(py, m - h)}L${x} ${Math.min(y, m + h)}L${x} ${y}`;
   }).join('');
   const open = !cur || u.n <= cur.u.n;
-  return `<div class="unit" style="height:${H}px"><svg class="track" width="150" height="${H}" aria-hidden="true"><path class="rail" d="${path(pts)}"/>${nDone ? `<path class="ridden" d="${path(nDone === 5 ? pts : pts.slice(0, nDone + 1))}"/>` : ''}</svg>
+  return `<div class="unit" style="height:${H}px"><svg class="track" width="150" height="${H}" aria-hidden="true"><path class="rail" d="${path(pts)}"/>${nDone ? `<path class="ridden" d="${path(nDone === STOPS.length ? pts : pts.slice(0, nDone + 1))}"/>` : ''}</svg>
     <div class="sign"><div><h2>${esc(u.name)}</h2><p>${esc(u.en)}</p></div>${open ? `<button class="tipbtn" data-a="tips" data-v="${u.n}" aria-label="Tips for ${esc(u.name)}">${I.bulb}</button>` : `<button class="skip" data-a="askskip" data-v="${u.n}">Skip to here</button>`}</div>
     ${STOPS.map((k, i) => {
       const id = `${u.id}.${k}`, d = isDone(id), now = cur && cur.id === id, lock = !d && !now;
-      const face = d ? I.check : k === 'chat' ? I.chat : k === 'test' ? I.star : lock ? '' : I.bolt;
-      return `<button class="stop ${d ? 'done' : now ? 'now' : 'locked'} ${k}" style="left:${xs[i]}px;top:${ys[i]}px" data-a="stop" data-v="${id}"><span class="face">${face}</span><span class="label">${esc(stopName({ u, k }))}${now ? '<small>Start here</small>' : k === 'chat' ? '<small>Conversation</small>' : ''}</span></button>${now ? `<div class="perch" style="top:${ys[i] - 40}px">${bird('calm')}</div>` : ''}`;
+      const face = d ? I.check : k === 'chat' ? I.chat : k === 'test' ? I.star : k[0] === 'w' ? I.words : lock ? '' : I.bolt;
+      return `<button class="stop ${d ? 'done' : now ? 'now' : 'locked'} ${k}" style="left:${xs[i]}px;top:${ys[i]}px" data-a="stop" data-v="${id}"><span class="face">${face}</span><span class="label">${esc(stopName({ u, k }))}${now ? '<small>Start here</small>' : k === 'chat' ? '<small>Conversation</small>' : k[0] === 'w' ? '<small>12 words</small>' : ''}</span></button>${now ? `<div class="perch" style="top:${ys[i] - 40}px">${bird('calm')}</div>` : ''}`;
     }).join('')}</div>`;
 }
+const patterns = (u) => `<ul class="patterns">${u.patterns.map((p) => `<li><b lang="sv">${esc(p.sv.replace('~', '…'))}</b>${esc(p.en.replace('~', '…'))}</li>`).join('')}</ul>`;
 function stopSheet(id) {
   const s = allStops.find((x) => x.id === id), cur = current(), d = isDone(id);
   if (!d && cur && cur.id !== id) return sheet(`<h2>${esc(stopName(s))}</h2><p>Finish the stops before this one first, or use Skip to here on the station sign.</p>${btn('Okay', 'close')}`);
   let body = '';
   if (s.k === 'chat') body = `<p>${esc(s.u.chat.place)}, with ${esc(s.u.chat.who)}. Pick and build your replies.</p>`;
   else if (s.k === 'test') body = `<p>12 questions on everything in ${esc(s.u.name)}. You can miss 3.</p>`;
-  else body = `<ul class="preview">${s.u.lessons[+s.k].w.map((w) => `<li><b>${esc(ix.words[w].sv)}</b> ${esc(ix.words[w].en)}</li>`).join('')}</ul>${d ? '<p>You have done this one. Playing it again is harder, with more typing and listening.</p>' : ''}`;
+  else if (s.k === 'p') body = `<p>Two patterns you can reuse all day:</p>${patterns(s.u)}`;
+  else body = `<ul class="preview ${s.k[0] === 'w' ? 'many' : ''}">${(s.k[0] === 'w' ? s.u.packs[+s.k[1]] : s.u.lessons[+s.k]).w.map((w) => `<li><b>${esc(ix.words[w].sv)}</b> ${esc(ix.words[w].en)}</li>`).join('')}</ul>${d ? '<p>You have done this one. Playing it again is harder, with more typing.</p>' : ''}`;
   sheet(`<h2>${esc(stopName(s))}</h2>${body}${btn(d ? 'Play again' : 'Start', 'start', { v: id })}`);
 }
 
@@ -141,17 +127,19 @@ function begin(o) {
 }
 let U = {}; // what the learner has done on the current exercise
 function startStop(id) {
-  const s = allStops.find((x) => x.id === id), audio = canHear();
+  const s = allStops.find((x) => x.id === id);
   if (s.k === 'chat') return startChat(s);
-  if (s.k === 'test') return begin({ kind: 'test', title: `${s.u.name}: checkpoint`, stop: id, q: C.testSession(ix, s.u.n, s.u.n, 12, audio), lives: 3 });
+  if (s.k === 'test') return begin({ kind: 'test', title: `${s.u.name}: checkpoint`, stop: id, q: C.testSession(ix, s.u.n, s.u.n, 12), lives: 3 });
   const hard = isDone(id), review = C.dueIds(S.srs, ix, Date.now()).filter((r) => !r.startsWith(id + '.'));
-  begin({ kind: 'lesson', title: s.u.lessons[+s.k].name, stop: id, tip: hard ? null : s.u.lessons[+s.k].tip, q: C.lessonSession(ix, s.u.n, +s.k, { audio, hard, review }) });
+  if (s.k === 'p') return begin({ kind: 'lesson', title: 'Build your own sentences', stop: id, tip: hard ? null : ['Keep the frame, swap the middle', null, s.u.n], q: C.buildSession(ix, s.u.n, { hard }) });
+  if (s.k[0] === 'w') return begin({ kind: 'lesson', title: stopName(s), stop: id, q: C.wordSession(ix, s.u.n, +s.k[1], { hard, review }) });
+  begin({ kind: 'lesson', title: s.u.lessons[+s.k].name, stop: id, tip: hard ? null : s.u.lessons[+s.k].tip, q: C.lessonSession(ix, s.u.n, +s.k, { hard, review }) });
 }
 const isRetry = () => X.q[X.i].again;
-const SV_PROMPT = { toEn: 'Translate this', toSv: 'Say it in Swedish', listen: 'Tap what you hear', type: 'Type it in Swedish', gap: 'Fill in the gap', pick: 'What does it mean?', pickSv: 'Which one is right?', hear: 'What do you hear?', match: 'Match the pairs' };
+const SV_PROMPT = { toEn: 'Translate this', toSv: 'Say it in Swedish', type: 'Type it in Swedish', gap: 'Fill in the gap', pick: 'What does it mean?', pickSv: 'Which one is right?', match: 'Match the pairs' };
 
 function runView() {
-  if (X.tip) return `<div class="run"><div class="runtop">${closeX()}</div><div class="body tip">${bird('calm', 'mid')}<h1>${esc(X.tip[0])}</h1><p>${esc(X.tip[1])}</p></div><div class="foot">${btn('Got it', 'tipok')}</div></div>`;
+  if (X.tip) return `<div class="run"><div class="runtop">${closeX()}</div><div class="body tip">${bird('calm', 'mid')}<h1>${esc(X.tip[0])}</h1>${X.tip[1] ? `<p>${esc(X.tip[1])}</p>` : `<p>These two patterns cover a lot of everyday situations.</p>${patterns(ix.units[X.tip[2]])}`}</div><div class="foot">${btn('Got it', 'tipok')}</div></div>`;
   const e = X.q[X.i], it = ix.items[e.id], pct = Math.min(100, X.ok / X.total * 100);
   let b = '';
   const bubble = (html) => `<div class="speak">${bird(U.res ? (U.res.ok ? 'happy' : 'sad') : 'calm')}<div class="bubble">${html}</div></div>`;
@@ -160,20 +148,17 @@ function runView() {
   const tray = () => `<div class="answer" aria-label="Your answer">${(U.put || []).map((ti, k) => `<button class="tile" data-a="untile" data-v="${k}" ${U.res ? 'disabled' : ''}>${esc(e.tiles[ti])}</button>`).join('')}</div>
     <div class="tiles">${e.tiles.map((t, i) => ((U.put || []).includes(i) ? `<span class="tile gone">${esc(t)}</span>` : `<button class="tile" data-a="tile" data-v="${i}" ${U.res ? 'disabled' : ''}>${esc(t)}</button>`)).join('')}</div>`;
   switch (e.t) {
-    case 'pick': b = bubble(`${speaker(it.sv)}<span lang="sv">${esc(it.sv)}</span>`) + options(); break;
+    case 'pick': b = bubble(`<span lang="sv">${esc(it.sv)}</span>`) + options(); break;
     case 'pickSv': b = bubble(esc(it.en)) + options(); break;
-    case 'hear': b = `<div class="listen">${speaker(it.sv, true)}</div>` + options(); break;
-    case 'listen': b = `<div class="listen">${speaker(it.sv, true)}</div>` + tray(); break;
-    case 'toEn': b = bubble(`${speaker(it.sv)}<span lang="sv">${esc(it.sv)}</span>`) + tray(); break;
+    case 'toEn': b = bubble(`<span lang="sv">${esc(it.sv)}</span>`) + tray(); break;
     case 'toSv': b = bubble(esc(it.en)) + tray(); break;
     case 'gap': b = `<p class="hint">${esc(it.en)}</p><p class="gapline" lang="sv">${esc(it.gap.before)}<span class="gap">${U.sel != null ? esc(e.opts[U.sel]) : '&nbsp;'}</span>${esc(it.gap.after)}</p>` + options(); break;
     case 'type': b = bubble(esc(it.en)) + `<input id="typed" lang="sv" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done" placeholder="Skriv här" aria-label="Your answer in Swedish" value="${esc(U.typed || '')}" ${U.res ? 'readonly' : ''}>
       ${U.res ? '' : `<div class="umlauts">${['å', 'ä', 'ö'].map((c) => `<button data-a="umlaut" data-v="${c}">${c}</button>`).join('')}</div>`}`; break;
     case 'match': b = matchBoard(e); break;
   }
-  const cant = ['listen', 'hear'].includes(e.t) && !U.res ? '<button class="quiet" data-a="cantlisten">I can\'t listen now</button>' : '';
   return `<div class="run"><div class="runtop">${closeX()}<div class="prog" role="progressbar" aria-valuenow="${Math.round(pct)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i><span style="left:${pct}%">${I.train}</span></div>${X.lives != null ? `<b class="lives" aria-label="${X.lives} misses left">${X.lives} left</b>` : ''}</div>
-    <div class="body"><h1>${isRetry() ? 'Try again: ' : ''}${isRetry() ? SV_PROMPT[e.t].toLowerCase() : SV_PROMPT[e.t]}</h1>${b}</div>${U.res ? feedback(e, it) : `<div class="foot">${cant}${e.t === 'match' ? '' : btn('Check', 'check', { off: !ready(e) })}</div>`}</div>`;
+    <div class="body"><h1>${isRetry() ? 'Try again: ' : ''}${isRetry() ? SV_PROMPT[e.t].toLowerCase() : SV_PROMPT[e.t]}</h1>${b}</div>${U.res ? feedback(e, it) : `<div class="foot">${e.t === 'match' ? '' : btn('Check', 'check', { off: !ready(e) })}</div>`}</div>`;
 }
 const closeX = () => `<button class="close" data-a="askquit" aria-label="Close">${I.x}</button>`;
 const answerOf = (e) => { const it = ix.items[e.id]; return e.t === 'pick' ? it.en : e.t === 'gap' ? it.gap.opts[0] : it.sv; };
@@ -187,7 +172,7 @@ function feedback(e, it) {
     if (!r.ok) more = `<p class="fix"><span lang="sv">${esc(shown)}</span><br><span class="en">${esc(it.en)}</span></p>`;
     else if (r.note === 'dots') more = `<p>Watch the dots and rings: <b lang="sv">${esc(shown)}</b></p>`;
     else if (r.note === 'typo') more = `<p>Small typo: <b lang="sv">${esc(shown)}</b></p>`;
-    else if (e.t === 'toEn' || e.t === 'listen' || e.t === 'hear') more = `<p>${esc(it.en)}</p>`;
+    else if (e.t === 'toEn') more = `<p>${esc(it.en)}</p>`;
     else more = `<p lang="sv">${esc(it.sv)}</p>`;
   }
   const mayObject = !r.ok && ['toEn', 'toSv', 'type'].includes(e.t);
@@ -195,15 +180,15 @@ function feedback(e, it) {
 }
 function afterRun() {
   const inp = $('#typed'); if (inp && !U.res) inp.focus({ preventScroll: true });
-  if (X.tip || U.spoke) return; U.spoke = true;
-  const e = X.q[X.i]; if (['pick', 'toEn', 'listen', 'hear'].includes(e.t)) say(ix.items[e.id].sv);
 }
+/* other course words or sentences with exactly the same English are right too */
+const sameMeaning = (it) => Object.values(ix.items).filter((o) => o.id !== it.id && o.kind === it.kind && C.strip(o.en) === C.strip(it.en)).map((o) => o.sv);
 function check() {
   const e = X.q[X.i], it = ix.items[e.id]; if (U.res || !ready(e)) return;
   let r;
   if (e.opts) r = { ok: e.opts[U.sel] === answerOf(e) };
-  else if (e.tiles) { const list = U.put.map((i) => e.tiles[i]); r = { ok: C.gradeTiles(list, e.t === 'toEn' ? [it.en, ...it.altEn] : e.t === 'listen' ? [it.sv] : [it.sv, ...it.altSv]) }; }
-  else r = C.gradeTyped(U.typed, [it.sv, ...(it.altSv || [])], ix.vocab);
+  else if (e.tiles) { const list = U.put.map((i) => e.tiles[i]); r = { ok: C.gradeTiles(list, e.t === 'toEn' ? [it.en, ...it.altEn] : [it.sv, ...it.altSv]) }; }
+  else r = C.gradeTyped(U.typed, [it.sv, ...(it.altSv || []), ...sameMeaning(it)], ix.vocab);
   settle(r);
 }
 function settle(r) {
@@ -211,17 +196,16 @@ function settle(r) {
   if (r.ok) { fx.right(); if ((X.combo + 1) % 5 === 0) U.res.praise = `${X.combo + 1} i rad!`; } else fx.wrong();
   const a = document.activeElement; if (a && a.blur) a.blur();
   render();
-  if (e.t !== 'match' && !['listen', 'hear', 'pick', 'toEn'].includes(e.t)) setTimeout(() => { if (view === 'run' && U.res) say(ix.items[e.id].sv); }, 260);
 }
 /* Results are booked on Continue, so "My answer was right" can still change them */
 function next() {
   if (!U.res) return;
   const e = X.q[X.i], ok = U.res.ok, d = dayRec();
-  if (ok) { X.ok++; X.combo++; X.best = Math.max(X.best, X.combo); d.combo = Math.max(d.combo, X.combo); if (e.t === 'type') d.typed++; if (e.t === 'listen' || e.t === 'hear') d.heard++; }
+  if (ok) { X.ok++; X.combo++; X.best = Math.max(X.best, X.combo); d.combo = Math.max(d.combo, X.combo); if (e.t === 'type') d.typed++; }
   else { X.bad++; X.combo = 0; }
   if (e.id && !e.again) {
     const known = !!S.srs[e.id]; C.answered(S.srs, e.id, ok, Date.now());
-    if (known) X.reviewed++;
+    if (known) X.reviewed++; else if (ix.items[e.id].kind === 'w') d.words = (d.words || 0) + 1;
     if (!ok) S.miss[e.id] = 1; else if (X.kind !== 'lesson') delete S.miss[e.id];
   }
   if (!ok) { if (X.lives != null) { X.lives--; X.total = Math.max(1, X.total - 1); } else X.q.push({ ...e, again: true }); }
@@ -240,7 +224,7 @@ function matchBoard(e) {
 }
 /* shared by the lesson board and Match rush: returns 'hit', 'miss' or null */
 function pairTap(m, side, id) {
-  m.miss = null; if (side === 'r') say(ix.words[id].sv);
+  m.miss = null;
   if (!m.pick || m.pick.side === side) { m.pick = m.pick && m.pick.id === id ? null : { side, id }; return null; }
   const other = m.pick; m.pick = null;
   if (other.id === id) { m.got.push(id); return 'hit'; }
@@ -254,7 +238,7 @@ function chatStep() {
   if (!st) { X.over = true; render(); return; }
   if (st[0] === 'them') {
     X.typing = true; render();
-    setTimeout(() => { if (X !== run || view !== 'chat') return; X.typing = false; X.log.push({ me: false, sv: st[1], en: st[2] }); X.step++; say(st[1]); chatStep(); }, 850);
+    setTimeout(() => { if (X !== run || view !== 'chat') return; X.typing = false; X.log.push({ me: false, sv: st[1], en: st[2] }); X.step++; chatStep(); }, 850);
     return;
   }
   if (st[0] === 'pick') { U.opts = C.shuffle([{ sv: st[2], ok: true }, { sv: st[3][0], why: st[3][1] }, { sv: st[4][0], why: st[4][1] }]); U.no = {}; }
@@ -273,7 +257,7 @@ function chatView() {
     <div class="foot">${foot}</div></div>`;
 }
 const afterChat = () => { const l = $('.log'); if (l) l.scrollTop = l.scrollHeight; };
-function reply(sv, en) { X.log.push({ me: true, sv, en }); X.ok++; X.step++; fx.right(); say(sv); X.typing = true; const run = X; render(); setTimeout(() => { if (X === run && view === 'chat') { X.typing = false; chatStep(); } }, canHear() ? 1300 : 300); }
+function reply(sv, en) { X.log.push({ me: true, sv, en }); X.ok++; X.step++; fx.right(); X.typing = true; const run = X; render(); setTimeout(() => { if (X === run && view === 'chat') { X.typing = false; chatStep(); } }, 500); }
 
 /* ---------- finishing ---------- */
 function finish(passed) {
@@ -289,13 +273,13 @@ function finish(passed) {
   } else xp = Math.min(5, X.ok);
   S.xp += xp; S.kr += kr; d.xp += xp; d.reviewed += X.reviewed || 0;
   if (passed) { d.lessons++; if (X.kind === 'chat') d.chats++; if (X.perfect && X.kind !== 'rush') d.perfect++; }
-  const won = C.questsFor(today(), canHear()).filter((q) => d[q.id] >= q.goal && !d.claimed.includes(q.text));
+  const won = C.questsFor(today()).filter((q) => d[q.id] >= q.goal && !d.claimed.includes(q.text));
   won.forEach((q) => { d.claimed.push(q.text); S.kr += 10; });
   if (passed) S.streak = C.touchStreak(S.streak, today());
   const grew = passed && S.streak.grew, used = S.streak.used || 0; delete S.streak.grew; delete S.streak.used;
   const after = C.rank(S.xp);
   X.end = { xp, kr, won, grew, used, rank: after.i > before.i ? after : null, page: 0, firstTime, goal: d.xp >= S.goal && d.xp - xp < S.goal };
-  S.session = null; save(); if (synth) synth.cancel(); (passed ? fx.done : fx.wrong)(); view = 'end'; render();
+  S.session = null; save(); (passed ? fx.done : fx.wrong)(); view = 'end'; render();
 }
 function week() {
   const names = ['S', 'M', 'T', 'O', 'T', 'F', 'L'], out = [];
@@ -317,9 +301,9 @@ function practice() {
   const chats = ix.units.filter((u) => isDone(`${u.id}.chat`)), d = dayRec();
   const row = (ic, t, sub, a, off, v = '') => `<button class="row" data-a="${a}" data-v="${v}" ${off ? 'disabled' : ''}><span class="ric">${I[ic]}</span><span><b>${t}</b><small>${sub}</small></span></button>`;
   return `${stats()}<div class="page"><h1>Practice</h1><section class="duecard">${bird(due ? 'calm' : 'happy')}<div><h2>${due ? `${due} ready to review` : seen ? 'All caught up' : 'Nothing to review yet'}</h2><p>${due ? 'You are about to forget these, which is the best moment to see them again.' : seen ? 'Practise your weakest words anyway, or come back tomorrow.' : 'Finish your first stop and it will show up here.'}</p>${btn(due || !seen ? 'Review' : 'Practise weak words', 'review', { off: !seen })}</div></section>
-    <h2>Today</h2><ul class="quests">${C.questsFor(today(), canHear()).map((q) => { const n = Math.min(q.goal, d[q.id] || 0); return `<li class="${n >= q.goal ? 'hit' : ''}"><span>${esc(q.text)}</span><b>${n >= q.goal ? I.check : `${n} / ${q.goal}`}</b><i><u style="width:${n / q.goal * 100}%"></u></i></li>`; }).join('')}</ul>
+    <h2>Today</h2><ul class="quests">${C.questsFor(today()).map((q) => { const n = Math.min(q.goal, d[q.id] || 0); return `<li class="${n >= q.goal ? 'hit' : ''}"><span>${esc(q.text)}</span><b>${n >= q.goal ? I.check : `${n} / ${q.goal}`}</b><i><u style="width:${n / q.goal * 100}%"></u></i></li>`; }).join('')}</ul>
     <h2>Games</h2>${row('bolt', 'Match rush', w < 8 ? 'Learn 8 words to unlock' : `60 seconds. Your best: ${S.rush} pairs`, 'rush', w < 8)}
-    ${row('ear', 'Listening', canHear() ? (seen < 6 ? 'Finish a stop to unlock' : 'Train your ear on what you know') : 'Turn on the Swedish voice in You', 'listening', !canHear() || seen < 6)}
+    ${row('chat', 'Sentence builder', seenIds('s').length < 6 ? 'Finish a stop to unlock' : 'Write everyday sentences from English', 'sentences', seenIds('s').length < 6)}
     ${row('wrong', 'Fix your mistakes', miss ? `${miss} to put right` : 'None waiting', 'mistakes', !miss)}
     ${chats.length ? `<h2>Conversations</h2>${chats.map((u) => row('chat', esc(u.chat.title), esc(u.chat.place), 'start', false, `${u.id}.chat`)).join('')}` : ''}</div>`;
 }
@@ -363,8 +347,8 @@ function wordList() {
   const q = query.trim().toLowerCase(), hit = (it) => !q || it.sv.toLowerCase().includes(q) || it.en.toLowerCase().includes(q);
   const out = ix.units.map((u) => { const ids = [...u.wordIds, ...u.sentIds].filter((id) => S.srs[id] && hit(ix.items[id])); if (!ids.length) return '';
     return `<h2>${esc(u.name)}</h2><ul class="vocab">${ids.map((id) => { const it = ix.items[id], b = S.srs[id].b, lv = b >= 5 ? 3 : b >= 3 ? 2 : b >= 1 ? 1 : 0;
-      return `<li><button data-a="say" data-v="${esc(it.sv)}"><span><b lang="sv">${esc(it.sv)}</b><small>${esc(it.en)}</small></span><span class="str s${lv}" role="img" aria-label="Strength ${lv} of 3"><i></i><i></i><i></i></span></button></li>`; }).join('')}</ul>`; }).join('');
-  return out || `<div class="empty">${bird('calm', 'mid')}<p>${q ? 'No match among the words you have met.' : 'Words and phrases collect here as you ride the line. Tap one to hear it.'}</p></div>`;
+      return `<li><span><b lang="sv">${esc(it.sv)}</b><small>${esc(it.en)}</small></span><span class="str s${lv}" role="img" aria-label="Strength ${lv} of 3"><i></i><i></i><i></i></span></li>`; }).join('')}</ul>`; }).join('');
+  return out || `<div class="empty">${bird('calm', 'mid')}<p>${q ? 'No match among the words you have met.' : 'Words and phrases collect here as you ride the line. '}</p></div>`;
 }
 
 /* ---------- you ---------- */
@@ -372,13 +356,11 @@ function you() {
   const r = C.rank(S.xp), wk = week(), max = Math.max(S.goal, ...wk.map((w) => w.xp)), known = seenIds('w').length;
   const seg = (a, cur, list) => `<div class="seg">${list.map(([v, l]) => `<button data-a="${a}" data-v="${v}" aria-pressed="${String(cur) === String(v)}">${l}</button>`).join('')}</div>`;
   return `${stats()}<div class="page"><section class="me">${bird('happy', 'mid')}<div><h1>${r.sv}</h1><p>${r.en}. ${S.xp} XP${r.to ? `, ${r.to - S.xp} to the next rank` : ''}</p><div class="bar"><i style="width:${r.to ? (S.xp - r.from) / (r.to - r.from) * 100 : 100}%"></i></div></div></section>
-    <dl class="facts"><div><dd>${known}</dd><dt>words met</dt></div><div><dd>${S.streak.best}</dd><dt>longest streak</dt></div><div><dd>${allStops.filter((s) => isDone(s.id)).length}/${allStops.length}</dd><dt>stops done</dt></div></dl>
+    <dl class="facts"><div><dd>${known}/${Object.keys(ix.words).length}</dd><dt>words met</dt></div><div><dd>${S.streak.best}</dd><dt>longest streak</dt></div><div><dd>${allStops.filter((s) => isDone(s.id)).length}/${allStops.length}</dd><dt>stops done</dt></div></dl>
     <h2>This week</h2><div class="chart" role="img" aria-label="XP per day: ${wk.map((w) => w.xp).join(', ')}">${wk.map((w) => `<div class="${w.now ? 'now' : ''}"><span>${w.xp || ''}</span><i style="height:${Math.max(3, w.xp / max * 92)}px"></i><b>${w.l}</b></div>`).join('')}</div>
     <h2>Shop</h2><ul class="shop"><li><span class="ric">${I.flake}</span><span><b>Streak freeze</b><small>Covers one missed day. You have ${S.streak.freezes} of 2.</small></span>${btn(`${I.krona}50`, 'buyfreeze', { cls: 'small', off: S.kr < 50 || S.streak.freezes >= 2 })}</li>
     ${Object.entries(A.hats).map(([k, [sv, en, p]]) => { const own = S.hats.includes(k), on = S.hat === k; return `<li><span class="hatpic">${A.pigeon('calm', k)}</span><span><b>${sv}</b><small>${en}</small></span>${own ? btn(on ? 'Take off' : 'Wear', 'wear', { v: k, cls: 'small alt' }) : btn(`${I.krona}${p}`, 'buyhat', { v: k, cls: 'small', off: S.kr < p })}</li>`; }).join('')}</ul>
-    <h2>Settings</h2><div class="setts"><p>Daily goal</p>${seg('setgoal', S.goal, [[20, '20 XP'], [40, '40 XP'], [80, '80 XP']])}<p>Appearance</p>${seg('settheme', S.set.theme, [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']])}
-    <p>Swedish voice</p>${seg('setvoice', S.set.voice, [[true, 'On'], [false, 'Off']])}<p>Voice speed</p>${seg('setrate', S.set.rate, [[0.8, 'Slower'], [1, 'Normal'], [1.15, 'Faster']])}<p>Sound effects</p>${seg('setsfx', S.set.sfx, [[true, 'On'], [false, 'Off']])}
-    <p class="small">${voicesKnown && !voice ? 'This device has no Swedish voice, so listening exercises are off.' : 'The voice comes from your phone.'} On iPhone, get a better one under Settings, Accessibility, Spoken Content (or Read &amp; Speak), Voices, Swedish.</p></div>
+    <h2>Settings</h2><div class="setts"><p>Daily goal</p>${seg('setgoal', S.goal, [[20, '20 XP'], [40, '40 XP'], [80, '80 XP']])}<p>Appearance</p>${seg('settheme', S.set.theme, [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']])}<p>Sound effects</p>${seg('setsfx', S.set.sfx, [[true, 'On'], [false, 'Off']])}</div>
     <h2>Your progress</h2><p class="small">Progress is stored only on this device. Copy a backup now and then, or to move to another phone.</p><div class="two">${btn('Back up', 'backup', { cls: 'alt' })}${btn('Restore', 'restore', { cls: 'alt' })}</div><button class="quiet danger" data-a="askreset">Erase all progress</button></div>`;
 }
 
@@ -386,12 +368,12 @@ function you() {
 let H = 0;
 function hello() {
   const pages = [
-    () => `<div class="hi">${A.wall(0)}${bird('happy', 'large')}</div><h1>Swedish the way people say it</h1><p>Short sessions, lots of tapping and typing, and the words you will hear in shops, texts and stairwells. No speaking exercises.</p>${onIPhone() && !installed() ? '<div class="note"><p><b>Do this first:</b> tap Share, then Add to Home Screen, and open Asså from there. That gives you full screen, offline use and safe progress.</p></div>' : ''}</div><div class="foot">${btn('Get started', 'hello', { v: 1 })}`,
+    () => `<div class="hi">${A.wall(0)}${bird('happy', 'large')}</div><h1>Swedish the way people say it</h1><p>Short sessions, lots of tapping and typing, and ${Object.keys(ix.words).length} words for shops, texts and stairwells. You build your own sentences from the first day. No speaking and no listening.</p>${onIPhone() && !installed() ? '<div class="note"><p><b>Do this first:</b> tap Share, then Add to Home Screen, and open Asså from there. That gives you full screen, offline use and safe progress.</p></div>' : ''}</div><div class="foot">${btn('Get started', 'hello', { v: 1 })}`,
     () => `<h1>How much a day?</h1><p>A session gives about 15 to 25 XP and takes a few minutes.</p><div class="opts">${[[20, 'One session'], [40, 'Two or three sessions'], [80, 'Four or five sessions']].map(([g, l]) => `<button class="opt ${S.goal === g ? 'sel' : ''}" data-a="hellogoal" data-v="${g}">${l}<small>${g} XP</small></button>`).join('')}</div></div><div class="foot">${btn('Continue', 'hello', { v: 2 })}`,
     () => `<h1>How much Swedish do you know?</h1><p>The last two start with a short test. If you miss it, you can start from the beginning or try again.</p><div class="opts"><button class="opt" data-a="level" data-v="0">I'm starting from zero</button><button class="opt" data-a="level" data-v="6">I can order coffee and make plans<small>Test for the red line</small></button><button class="opt" data-a="level" data-v="12">I get by, but I sound like a textbook<small>Test for the green line</small></button></div></div><div class="foot">`];
   return `<div class="run hello"><div class="body">${pages[H]()}</div></div>`;
 }
-function startSkip(to) { begin({ kind: 'skip', title: `Skip to ${ix.units[to].name}`, to, q: C.testSession(ix, Math.max(0, to - 6), to - 1, 14, canHear()), lives: 3 }); }
+function startSkip(to) { begin({ kind: 'skip', title: `Skip to ${ix.units[to].name}`, to, q: C.testSession(ix, Math.max(0, to - 6), to - 1, 14), lives: 3 }); }
 
 /* ---------- backup ---------- */
 const pack = () => btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify({ ...S, session: null }))).replace(/[\s\S]/g, (c) => c));
@@ -399,40 +381,39 @@ const unpack = (t) => adopt(JSON.parse(new TextDecoder().decode(Uint8Array.from(
 
 /* ---------- actions ---------- */
 const act = {
-  go, close: closeSheet, say: (v) => say(v), slow: (v) => say(v, true),
+  go, close: closeSheet,
   stop: stopSheet, start: startStop, resume: () => { X = S.session; U = {}; view = 'run'; render(); },
   tips: (v) => { const u = ix.units[+v]; sheet(`<h2>${esc(u.name)}</h2>${u.lessons.map((l) => `<h3>${esc(l.tip[0])}</h3><p>${esc(l.tip[1])}</p>`).join('')}${btn('Close', 'close')}`); },
   askskip: (v) => { const u = ix.units[+v]; sheet(`<h2>Skip to ${esc(u.name)}?</h2><p>14 questions from the stations before it. Miss no more than 3 and everything up to here is unlocked.</p>${btn('Take the test', 'skip', { v })}`); },
   skip: (v) => startSkip(+v),
   streak: () => { const s = C.streakNow(S.streak, today()); sheet(`<h2>${s.n} day streak</h2><p>${S.streak.last === today() ? 'Today is done. See you tomorrow.' : 'Finish one session today to keep it going.'} You have ${S.streak.freezes} streak freeze${S.streak.freezes === 1 ? '' : 's'}, used automatically if you miss a day.</p>${btn('Close', 'close')}`); },
   tipok: () => { X.tip = null; U = {}; render(); },
-  opt: (v) => { const e = X.q[X.i]; U.sel = +v; fx.tap(); if (['pickSv'].includes(e.t)) say(e.opts[+v]); render(); },
+  opt: (v) => { U.sel = +v; fx.tap(); render(); },
   tile: (v) => { U.put = [...(U.put || []), +v]; fx.tap(); render(); }, untile: (v) => { U.put.splice(+v, 1); render(); },
   umlaut: (v) => { const el = $('#typed'), a = el.selectionStart ?? el.value.length, b = el.selectionEnd ?? a; el.setRangeText(v, a, b, 'end'); el.focus(); el.dispatchEvent(new Event('input', { bubbles: true })); },
   check, next,
   object: () => { U.res = { ok: true, praise: 'Counted as right' }; render(); },
-  cantlisten: () => { X.q = X.q.map((e, i) => (i < X.i || !['listen', 'hear'].includes(e.t) ? e : { ...C.make(e.t === 'listen' ? 'toSv' : 'pickSv', e.id, ix), again: e.again })); U = {}; if (synth) synth.cancel(); toast('No more listening in this session'); render(); },
   pair: (v) => { const [s, id] = v.split('|'), hit = pairTap(U.m, s, id); if (hit === 'hit') fx.right(); if (hit === 'miss') fx.wrong(); if (U.m.got.length === U.m.l.length) return settle({ ok: true }); render(); },
   askquit: () => sheet(`<h2>Leave now?</h2><p>${X.kind === 'chat' ? 'The conversation starts over next time.' : 'You can pick this session up again from the line.'}</p>${btn('Keep going', 'close')}<button class="quiet" data-a="quit">Leave</button>`),
-  quit: () => { if (X.kind !== 'chat' && X.i > 0) S.session = { ...X, saved: Date.now() }; save(); X = null; if (synth) synth.cancel(); if (!S.onboarded) { H = 2; view = 'hello'; closeSheet(); return render(); } go('home'); },
+  quit: () => { if (X.kind !== 'chat' && X.i > 0) S.session = { ...X, saved: Date.now() }; save(); X = null; if (!S.onboarded) { H = 2; view = 'hello'; closeSheet(); return render(); } go('home'); },
   reply: (v) => { const o = U.opts[+v], st = X.chat.steps[X.step]; if (o.ok) return reply(o.sv, st[1]); U.no[v] = 1; U.why = o.why; X.bad++; fx.wrong(); render(); },
   ctile: (v) => { U.put.push(+v); U.why = null; fx.tap(); render(); }, unctile: (v) => { U.put.splice(+v, 1); render(); },
   csend: () => { const st = X.chat.steps[X.step]; const same = Object.values(ix.sents).find((x) => C.strip(x.sv) === C.strip(st[2])), mine = U.put.map((i) => U.tiles[i]);
     const hit = [st[2], ...(same ? same.altSv : [])].find((t) => C.gradeTiles(mine, [t])); if (hit) return reply(hit, st[1]); X.bad++; U.why = `Not quite. It starts with "${st[2].split(' ').slice(0, 2).join(' ')}".`; fx.wrong(); render(); },
-  msg: (v) => { const m = X.log[+v]; m.show = !m.show; say(m.sv); render(); },
+  msg: (v) => { const m = X.log[+v]; m.show = !m.show; render(); },
   chatend: () => finish(true),
   endnext: () => { if (X.end.grew && !X.end.page) { X.end.page = 1; return render(); } const p = X.passed, k = X.kind; X = null;
     if (!S.onboarded) { if (p) { S.onboarded = true; save(); } else { H = 2; view = 'hello'; return render(); } }
-    go(['review', 'listening', 'mistakes', 'rush'].includes(k) ? 'practice' : 'home'); },
-  review: () => { const ids = reviewIds(14); begin({ kind: 'review', title: 'Review', q: C.reviewSession(ix, S.srs, ids, canHear()) }); },
-  listening: () => begin({ kind: 'listening', title: 'Listening', q: C.listenSession(ix, C.sample(C.weakIds(S.srs, ix).slice(0, 24), 10)) }),
-  mistakes: () => begin({ kind: 'mistakes', title: 'Mistakes', q: C.reviewSession(ix, S.srs, C.sample(Object.keys(S.miss).filter((i) => ix.items[i]), 12), canHear()) }),
+    go(['review', 'sentences', 'mistakes', 'rush'].includes(k) ? 'practice' : 'home'); },
+  review: () => { const ids = reviewIds(14); begin({ kind: 'review', title: 'Review', q: C.reviewSession(ix, S.srs, ids) }); },
+  sentences: () => begin({ kind: 'sentences', title: 'Sentence builder', q: C.sample(C.weakIds(S.srs, ix).filter((id) => ix.sents[id]).slice(0, 24), 10).map((id, i) => C.make(i % 2 ? 'type' : 'toSv', id, ix)) }),
+  mistakes: () => begin({ kind: 'mistakes', title: 'Mistakes', q: C.reviewSession(ix, S.srs, C.sample(Object.keys(S.miss).filter((i) => ix.items[i]), 12)) }),
   rush: startRush, rushtap: (v) => { const [s, id] = v.split('|'); rushTap(s, id); },
   buyfreeze: () => { if (S.kr < 50 || S.streak.freezes >= 2) return; S.kr -= 50; S.streak.freezes++; save(); toast('Streak freeze ready'); render(); },
   buyhat: (v) => { const p = A.hats[v][2]; if (S.kr < p || S.hats.includes(v)) return; S.kr -= p; S.hats.push(v); S.hat = v; save(); toast(`${A.hats[v][0]} on!`); render(); },
   wear: (v) => { S.hat = S.hat === v ? null : v; save(); render(); },
   setgoal: (v) => { S.goal = +v; save(); render(); }, settheme: (v) => { S.set.theme = v; applyTheme(); save(); render(); },
-  setvoice: (v) => { S.set.voice = v === 'true'; save(); say('Hej!'); render(); }, setrate: (v) => { S.set.rate = +v; save(); say('Hej! Läget?'); render(); }, setsfx: (v) => { S.set.sfx = v === 'true'; save(); fx.right(); render(); },
+  setsfx: (v) => { S.set.sfx = v === 'true'; save(); fx.right(); render(); },
   backup: () => { const t = pack(); sheet(`<h2>Back up</h2><p>Keep this code somewhere safe, like Notes.</p><textarea id="code" readonly rows="4">${t}</textarea>${btn('Copy code', 'copy')}`); },
   copy: async () => { const el = $('#code'); try { await navigator.clipboard.writeText(el.value); toast('Copied'); closeSheet(); } catch (e) { el.select(); toast('Press and hold the code to copy it'); } },
   restore: () => sheet(`<h2>Restore</h2><p>Paste a backup code. It replaces the progress on this device.</p><textarea id="code" rows="4" aria-label="Backup code"></textarea>${btn('Replace my progress', 'dorestore')}`),
@@ -460,7 +441,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && !d
 
 /* ---------- start ---------- */
 applyTheme();
-if (S.session && (!S.session.q || Date.now() - S.session.saved > 12 * 3600e3 || S.session.q.some((e) => (e.id ? !ix.items[e.id] : !e.ids)))) S.session = null;
+if (S.session && (!S.session.q || Date.now() - S.session.saved > 12 * 3600e3 || S.session.q.some((e) => !SV_PROMPT[e.t] || (e.id ? !ix.items[e.id] : !e.ids)))) S.session = null;
 view = S.onboarded ? 'home' : 'hello'; render(); if (view === 'home') toCurrent();
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
